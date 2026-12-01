@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Merges claude/settings.hooks.json into ~/.claude/settings.json.
+# With --remove, takes the fragment's hooks out again and keeps the rest.
 #
 # settings.json is not symlinked: Claude Code and tools (plugins, orca, rex)
 # rewrite it, which would replace the link or leak machine state into git.
@@ -16,8 +17,11 @@ mkdir -p "$(dirname "$dst")"
 existed=true
 [ -f "$dst" ] || { echo '{}' > "$dst"; existed=false; }
 
+remove=false
+[ "${1:-}" = "--remove" ] && remove=true
+
 tmp="$(mktemp "$dst.XXXXXX")"
-jq --slurpfile frag "$frag" '
+jq --slurpfile frag "$frag" --argjson remove "$remove" '
   $frag[0].hooks as $fh
   | .hooks = (.hooks // {})
   | reduce ($fh | keys[]) as $ev (.;
@@ -25,7 +29,8 @@ jq --slurpfile frag "$frag" '
       | .hooks[$ev] = (
           ((.hooks[$ev] // [])
             | map(select(any(.hooks[]?.command; . as $c | $cmds | index($c) != null) | not)))
-          + $fh[$ev]))
+          + (if $remove then [] else $fh[$ev] end))
+      | if .hooks[$ev] == [] then del(.hooks[$ev]) else . end)
 ' "$dst" > "$tmp"
 
 if cmp -s "$tmp" "$dst"; then
@@ -37,5 +42,9 @@ else
     note=" (previous copy: $dst.bak)"
   fi
   mv -f "$tmp" "$dst"
-  echo "claude: merged hooks into $dst${note:-}"
+  if $remove; then
+    echo "claude: removed hooks from $dst${note:-}"
+  else
+    echo "claude: merged hooks into $dst${note:-}"
+  fi
 fi

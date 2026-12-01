@@ -6,6 +6,8 @@ Any presentation or slide deck: load the `presentations` skill first and follow 
 
 ## Roles
 
+The two sections below (Roles, Specs and plans) apply only while the roles are installed, that is while `developer`, `planner` and `spec-writer` appear among the available agent types. `make claude-roles-off` in the dotfiles repo removes the roles and the guard hook; then ignore both sections and work with the default agents.
+
 Delegate each stage to its role in `~/.claude/agents/`; the main thread talks with the user, orchestrates and merges results.
 
 - Implementing a plan task: `developer`. Reviewing each finished task: `reviewer`, a separate run from the developer's.
@@ -21,6 +23,8 @@ Delegate each stage to its role in `~/.claude/agents/`; the main thread talks wi
 - If Fable is unavailable or its budget is spent, specs wait; do not work around the hook.
 - Plans (`docs/superpowers/plans/`) are written and revised, review fixes included, only by the `planner` subagent (Opus 5.5, effort high), from the approved spec. The same hook enforces it.
 
-## Pending reminders
+## Personal notes
 
-- Remind the user to set up a universal `AGENTS.md` (asked 2026-11-24): one tool-neutral rules file in dotfiles, linked as the global instructions of Codex, Gemini and opencode and imported into `~/.claude/CLAUDE.md` with `@`; roles and the hook stay Claude-only. Mention it once at the start of a session's first reply; remove this item when the user says it is done.
+Machine-local file, kept out of the public dotfiles repo.
+
+@~/.claude/reminders.md

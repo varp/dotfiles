@@ -19,7 +19,7 @@ FORCE_INSTALL?=false
 .PHONY: help bin-folder \
 $(SRC_DOTFILES) dotfiles-dotfiles \
 $(SRC_VSCODE_SETTINGS) dotfiles-vscode \
-dotfiles-claude test-claude-guard \
+dotfiles-claude claude-roles-off claude-roles-on test-claude-guard \
 dev-node dev-go dev-php \
 editor-micro editor-micro-plugins editor-neovim \
 tool-brew tool-powerline-go tool-bat tool-zoxide tool-fzf tool-ripgrep tool-time_ms tool-fd tool-lazygit \
@@ -71,6 +71,19 @@ dotfiles-vscode: $(SRC_VSCODE_SETTINGS)
 #: Merge Claude Code hooks into ~/.claude/settings.json (needs jq) #dotfiles
 dotfiles-claude: dotfiles-dotfiles
 	@DST_BASE_DIR="$(DST_BASE_DIR)" ./claude/install-settings.sh
+
+#: Switch off the Claude roles and the spec/plan guard (undo: make claude-roles-on) #dotfiles
+claude-roles-off:
+	@DST_BASE_DIR="$(DST_BASE_DIR)" ./claude/install-settings.sh --remove
+	@for f in dotfiles/claude/agents/*.md; do \
+		l="$(DST_BASE_DIR)/.claude/agents/$$(basename "$$f")"; \
+		if [ -L "$$l" ]; then command rm -f "$$l" && echo "claude: unlinked $$l"; fi; \
+	done
+	@echo "claude: roles and guard off; start a new Claude session"
+
+#: Switch the Claude roles and the spec/plan guard back on #dotfiles
+claude-roles-on: dotfiles-claude
+	@echo "claude: roles and guard on; start a new Claude session"
 
 #: Run the scenario tests of the Claude spec/plan guard hook #dotfiles
 test-claude-guard:

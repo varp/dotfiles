@@ -13,6 +13,8 @@ To see list of available targets with descriptions run `make`. Targets are organ
 dotfiles-dotfiles        Install dotfiles                                                                          dotfiles
 dotfiles-vscode          Install VS Code settings                                                                  dotfiles
 dotfiles-claude          Merge Claude Code hooks into ~/.claude/settings.json (needs jq)                           dotfiles
+claude-roles-off         Switch off the Claude roles and the spec/plan guard (undo: make claude-roles-on)          dotfiles
+claude-roles-on          Switch the Claude roles and the spec/plan guard back on                                   dotfiles
 test-claude-guard        Run the scenario tests of the Claude spec/plan guard hook                                 dotfiles
 editor-neovim            Install Neovim (see: https://github.com/neovim/neovim)                                    editors
 editor-micro             Install micro (see: https://micro-editor.github.io/)                                      editors
@@ -65,6 +67,15 @@ The hook stops Claude from editing `spec-guard.py`, `spec-writer.md` and
 files by hand, then run `make test-claude-guard`: scenario tests in
 `claude/tests/` run the hook against a temporary home and never touch the
 real `~/.claude`.
+
+`make claude-roles-off` switches the roles and the hook off for a while: it
+takes the hook out of `~/.claude/settings.json` and unlinks the role files,
+and `CLAUDE.md` tells Claude to ignore its role sections while they are gone.
+`make claude-roles-on` puts both back. Start a new Claude session after
+either.
+
+`CLAUDE.md` imports `~/.claude/reminders.md`, a machine-local file for
+personal notes. It is not in this repository, which is public.
 
 # Links
 - [A lot of tweaks for MacOS GUI and many more!](https://github.com/mathiasbynens/dotfiles/blob/master/.macos)
