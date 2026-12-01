@@ -31,6 +31,41 @@ BASH_WRITE = re.compile(
     r">|\btee\b|\b(sed|perl)\b[^|;&]*\s-i|\b(mv|cp|rm|truncate|touch|ln|dd)\b"
     r"|\bgit\s+(checkout|restore|mv|rm|apply|stash|reset)\b|\b(python3?|node|ruby)\b"
 )
+# A plain commit changes no protected file, but its `<a@b>` trailers read as
+# `>` and the paths it stages or names match a rule, so it used to be denied.
+# It passes only when the WHOLE command fits this grammar, anchored at both
+# ends: optional `cd P &&`, optional `git add P... &&`, then `git [-C P]
+# commit` with flags and literal messages. Words are plain characters (no
+# quotes, `$`, globs or metacharacters); a message is single-quoted, or
+# double-quoted without `$ \` \\ !`, or `"$(cat <<'EOF'` ... `EOF` `)"` whose
+# body has no other `EOF` line. Anything else, however harmless, goes through
+# the write heuristic as before. Stripping message text from an arbitrary
+# command was tried and rejected: quotes, comments, `eval` and early heredoc
+# delimiters made the stripped region run as code.
+_WORD = r"[\w./@:+,=~-]+"
+_SQ = r"'[^']*'"
+_DQ = r'"[^"$`\\!]*"'
+# No body line may be `EOF` (the shell ends the heredoc there) and no body
+# character may be `)` (bash 3.2, macOS /bin/bash and /bin/sh, closes `$(` at
+# it and runs the rest as code). The lookahead also keeps matching linear: a
+# lazy `(?:[^\n]*\n)*?` backtracked exponentially across repeated heredocs.
+# A message with `)` can use single quotes instead.
+_HEREDOC = r'"\$\(cat <<\'EOF\'\n(?:(?!EOF\n)[^\n)]*\n)*EOF\n\)"'
+_FLAG = r"--?[A-Za-z][\w-]*"
+PLAIN_COMMIT = re.compile(
+    rf"(?:cd {_WORD} && )?"
+    rf"(?:git add(?: {_WORD})+ && )?"
+    rf"git(?: -C {_WORD})? commit"
+    rf"(?: (?:-a?m (?:{_SQ}|{_DQ}|{_HEREDOC})|-F {_WORD}|{_FLAG}))+"
+)
+# Bounds the regex run time; a longer command takes the heuristic path.
+PLAIN_COMMIT_MAX = 8192
+
+
+def plain_commit(cmd):
+    if len(cmd) > PLAIN_COMMIT_MAX:
+        return False
+    return cmd.count("<<") <= 1 and bool(PLAIN_COMMIT.fullmatch(cmd.strip()))
 
 
 def deny(reason):
@@ -72,6 +107,8 @@ def main():
 
     elif tool == "Bash":
         cmd = inp.get("command", "")
+        if plain_commit(cmd):
+            return
         # Drop stream redirections that do not write files, so reads like `cat x 2>/dev/null` pass.
         if not BASH_WRITE.search(re.sub(r"\d?>&\d|\d?>\s*/dev/null", "", cmd)):
             return

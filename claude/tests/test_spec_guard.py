@@ -16,7 +16,9 @@ import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SRC = os.path.join(REPO, "dotfiles", "claude")
-GUARD = os.path.join(SRC, "hooks", "spec-guard.py")
+# SPEC_GUARD runs the suite against a candidate copy before it is installed.
+REPO_GUARD = os.path.join(SRC, "hooks", "spec-guard.py")
+GUARD = os.environ.get("SPEC_GUARD") or REPO_GUARD
 LINKED = ["hooks/spec-guard.py", "agents/spec-writer.md", "agents/planner.md",
           "agents/developer.md"]
 
@@ -71,7 +73,7 @@ def cases(home, proj):
         ("edit ~/.claude developer.md", w(hc + "/agents/developer.md", tool="Edit"), False),
         ("edit repo planner.md", w(SRC + "/agents/planner.md", tool="Edit"), True),
         ("edit repo spec-writer.md", w(SRC + "/agents/spec-writer.md", tool="Edit"), True),
-        ("write repo guard", w(GUARD), True),
+        ("write repo guard", w(REPO_GUARD), True),
         ("edit repo developer.md", w(SRC + "/agents/developer.md", tool="Edit"), False),
         ("bash reads plan", b("cat docs/superpowers/plans/x.md 2>/dev/null"), False),
         ("bash git add spec and plan",
@@ -83,6 +85,55 @@ def cases(home, proj):
         ("planner bash rm planner.md", b("rm ~/.claude/agents/planner.md", "planner"), True),
         ("bash rm guard", b("rm ~/.claude/hooks/spec-guard.py"), True),
         ("bash ls", b("ls"), False),
+        ("main commits spec, heredoc message",
+         b("git add docs/superpowers/specs/x.md && git commit -m \"$(cat <<'EOF'\n"
+           "claude: spec docs/superpowers/specs/x.md\n\n"
+           "Co-Authored-By: Claude <noreply@anthropic.com>\nEOF\n)\""), False),
+        ("main commits plan, quoted message",
+         b("git add docs/superpowers/plans/x.md && "
+           "git commit -m 'plan docs/superpowers/plans/x.md' -m 'By: A <a@b>'"), False),
+        ("main commits guard, message names it",
+         b("git add . && git commit -m \"fix spec-guard.py <a@b>\""), False),
+        ("cd, add, -C, -am, --amend commit",
+         b("cd ~/p && git add docs/superpowers/specs/x.md && git -C ~/p commit --amend "
+           "-am 'docs/superpowers/specs/x.md <a@b>'"), False),
+        # Each of these deletes a protected file when bash runs it.
+        ("commit message runs rm via $()",
+         b("git commit -m \"$(rm docs/superpowers/specs/x.md)\""), True),
+        ("commit heredoc unquoted delimiter",
+         b("git commit -m \"$(cat <<EOF\n$(rm docs/superpowers/specs/x.md)\nEOF\n)\""), True),
+        ("commit heredoc ends at first EOF",
+         b("git commit -m \"$(cat <<'EOF'\nx\nEOF\nrm docs/superpowers/specs/x.md\nEOF\n)\""),
+         True),
+        ("commit heredoc <<- tab delimiter",
+         b("git commit -m \"$(cat <<-'EOF'\nx\n\tEOF\nrm docs/superpowers/specs/x.md\nEOF\n)\""),
+         True),
+        ("commit, single quote inside double",
+         b("git commit -m \"$x -m '\" ; rm docs/superpowers/specs/x.md ; echo \"'\""), True),
+        ("commit, quote inside comment",
+         b("git commit -m x # -m '\nrm docs/superpowers/specs/x.md\necho '"), True),
+        ("commit, $'' quoting",
+         b("git commit -m x$'-m \"' ; rm docs/superpowers/specs/x.md ; echo '\"'"), True),
+        ("commit, rule file via quote trick",
+         b("git commit -m \"$x -m '\" ; rm ~/.claude/agents/planner.md ; echo \"'\""), True),
+        ("eval git commit",
+         b("eval git commit -m 'x; rm docs/superpowers/specs/x.md'"), True),
+        ("sh -c with git as $0",
+         b("sh -c 'eval \"$3\"' git commit -m 'rm docs/superpowers/specs/x.md'"), True),
+        ("commit then redirect into spec",
+         b("git commit -m 'x' && echo hi > docs/superpowers/specs/x.md"), True),
+        ("commit redirects into spec",
+         b("git commit -m 'x' > docs/superpowers/specs/x.md"), True),
+        ("python -m is not a commit message",
+         b("python3 -m 'mod' docs/superpowers/plans/x.md"), True),
+        ("commit heredoc body with ) (bash 3.2)",
+         b("git commit -m \"$(cat <<'EOF'\nx)\" ; rm docs/superpowers/specs/x.md ; echo \"\n"
+           "EOF\n)\""), True),
+        ("many heredocs then rm, fast",
+         b("git commit " + "-m \"$(cat <<'EOF'\nEOF\n)\" " * 40
+           + "; rm docs/superpowers/specs/x.md"), True),
+        ("huge commit-like command with rm",
+         b("git commit" + " -m 'x'" * 3000 + " ; rm docs/superpowers/specs/x.md"), True),
         ("Agent planner on fable", a("planner", model="fable"), True),
         ("Agent planner on opus", a("planner", model="opus"), False),
         ("Agent planner at medium", a("planner", effort="medium"), True),
@@ -102,8 +153,9 @@ def main():
         fails = 0
         all_cases = cases(home, proj)
         for name, inp, expect in all_cases:
+            # Claude Code gives the hook 5 s; a slower run would fail open.
             p = subprocess.run([GUARD], input=json.dumps(inp), capture_output=True,
-                               text=True, env=env)
+                               text=True, env=env, timeout=2)
             out = p.stdout.strip()
             denied = bool(out) and json.loads(out)["hookSpecificOutput"]["permissionDecision"] == "deny"
             ok = denied == expect and p.returncode == 0
